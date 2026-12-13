@@ -10,7 +10,7 @@ from scripts.promptlog.adapters import claude, codex
 from scripts.promptlog.assemble import assemble, project_name
 from scripts.promptlog.models import Event, Session, SessionLog
 from scripts.promptlog.readers import detect_agent, read_jsonl
-from scripts.promptlog.render import present
+from scripts.promptlog.render import demote, present
 from scripts.promptlog.text import HEAD, TAIL, truncate, truncate_input
 
 
@@ -283,6 +283,32 @@ class TokenTests(unittest.TestCase):
         )
 
 
+    def test_claude_split_message_counts_usage_and_model_once(self):
+        def row(block):
+            return {
+                "type": "assistant",
+                "timestamp": at(),
+                "message": {
+                    "id": "msg_1",
+                    "model": "claude-x",
+                    "content": [block],
+                    "usage": {"input_tokens": 5, "output_tokens": 9},
+                },
+            }
+
+        log = claude.parse(
+            [
+                row({"type": "thinking", "thinking": "hmm"}),
+                row({"type": "text", "text": "done"}),
+                row({"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}),
+            ]
+        )
+        stats = next(iter(assemble(log).values()))["stats"]
+        self.assertEqual(stats["tokens"]["input_tokens"], 5)
+        self.assertEqual(stats["tokens"]["output_tokens"], 9)
+        self.assertEqual(stats["models"]["claude-x"], 1)
+        self.assertEqual(stats["tools"]["Bash"], 1)
+
 class AdapterTests(unittest.TestCase):
     def test_missing_claude_result_is_unknown(self):
         log = claude.parse(
@@ -473,3 +499,10 @@ class TextAndReaderTests(unittest.TestCase):
     def test_unknown_source_is_explicit_error(self):
         with self.assertRaises(ValueError):
             detect_agent("unknown.jsonl", [])
+
+    def test_demote_skips_fenced_code(self):
+        text = "# Title\n```bash\n# comment\n```\n~~~~\n## kept\n```\n~~~~\n## Next"
+        self.assertEqual(
+            demote(text),
+            "### Title\n```bash\n# comment\n```\n~~~~\n## kept\n```\n~~~~\n#### Next",
+        )

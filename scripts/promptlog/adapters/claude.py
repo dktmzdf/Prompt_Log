@@ -37,6 +37,7 @@ def parse(rows, session_id=""):
                 if isinstance(block, dict) and block.get("type") == "tool_result":
                     results[block.get("tool_use_id")] = block
     log = SessionLog(session)
+    seen = set()
     for row in rows:
         ts = row.get("timestamp") or ""
         said, via = None, None
@@ -53,9 +54,13 @@ def parse(rows, session_id=""):
             log.events.append(Event("denial", ts, text=row["toolDenialKind"]))
         if row.get("type") == "assistant":
             msg = row.get("message") or {}
-            if msg.get("model"):
+            # One response is split into a row per block, each repeating model and usage.
+            first = msg.get("id") not in seen
+            if msg.get("id"):
+                seen.add(msg["id"])
+            if first and msg.get("model"):
                 log.events.append(Event("model", ts, model=msg["model"]))
-            usage = msg.get("usage") or {}
+            usage = (msg.get("usage") or {}) if first else {}
             for part in usage.get("iterations") or ([usage] if usage else []):
                 tokens = {
                     k: part.get(k) or 0

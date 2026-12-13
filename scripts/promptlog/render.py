@@ -6,6 +6,8 @@ from copy import deepcopy
 from .text import PRE_PROMPT, truncate, truncate_input
 from .timing import hhmmss, fmt_span
 
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
 
 def present(buckets):
     """Apply report-only limits without mutating the assembled source data."""
@@ -40,8 +42,18 @@ def demote(text):
     답변 2,645건 중 436건에 `#` 제목이 있어서, 그대로 넣으면 리포트의 `### N.` 프롬프트
     섹션 구조가 깨진다. 인용부호로 감싸는 방법은 못 쓴다 — 코드블록 300건과 표 264건이
     깨진다. `#####` 이상은 이미 최하단이라 건드리지 않는다.
+    코드 펜스 안의 `# 주석`은 제목이 아니므로 건드리지 않는다.
     """
-    return re.sub(r"^(#{1,4})(?= )", r"##\1", text, flags=re.M)
+    lines, fence = text.split("\n"), None
+    for i, line in enumerate(lines):
+        match = FENCE.match(line)
+        if fence is None and match:
+            fence = match.group(1)
+        elif fence and match and match.group(1).startswith(fence) and not match.group(2).strip():
+            fence = None
+        elif fence is None:
+            lines[i] = re.sub(r"^(#{1,4})(?= )", r"##\1", line)
+    return "\n".join(lines)
 
 
 def render_md(prompts, stats, sid, days=(), day=None):
